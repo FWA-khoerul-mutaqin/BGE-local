@@ -2,6 +2,26 @@ company_prefix = '[ARCHIVÉ] '
 user_partner_prefix = '[Utilisateur archivé] '
 
 for record in records:
+    company = record.sudo()
+
+    # 1. DISCONNECT FRENCH E-INVOICING
+    # Same as the "Déconnecter la facturation électronique française" button
+    # (res.config.settings.button_peppol_deregister): cancels the registration
+    # on the approved platform, then resets the company's PDP configuration
+    # (ID, annuaire date, state). Done first: it commits before calling the
+    # platform, so if the platform refuses, nothing else of this company has
+    # been changed yet and the action can simply be run again.
+    edi_user = company.account_peppol_edi_user
+    if edi_user:
+        edi_user.with_company(company)._peppol_deregister_participant()
+    elif company.account_peppol_proxy_state != 'not_registered':
+        company._reset_peppol_configuration()
+    # The reset recomputes the contact email from the company: clear it again.
+    company.write({
+        'account_peppol_contact_email': False,
+        'peppol_purchase_journal_id': False,
+    })
+
     role_matrixes = env['cds.company.role.matrix'].sudo().search([
         ('cds_company_id', '=', record.id)
     ])
@@ -48,13 +68,4 @@ for record in records:
     # 8. update name of archived company and action to archive company
     if record.name and not record.name.startswith(company_prefix):
         record.sudo().write({'name': company_prefix + record.name})
-        
-    # 9. Disconnect French E-invoicing
-    record.sudo().write({
-        'account_peppol_contact_email': False,
-        'peppol_purchase_journal_id': False,
-    })
-
-
-    
     record.sudo().action_archive()
