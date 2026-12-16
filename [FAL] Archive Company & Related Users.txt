@@ -32,7 +32,22 @@ for record in records:
     default_users = env['res.users'].sudo().search([
         ('company_id', '=', record.id)
     ])
-    
+
+    # 2b. MOVE THESE USERS' DEFAULT COMPANY TO THE PARENT COMPANY
+    # Odoo refuses to archive a company that is still the default company of
+    # an active user (res.company._check_active). Archived users are included
+    # too, so they keep a valid default company if they are restored later.
+    # The archived company is also removed from their allowed companies.
+    fallback_company = record.parent_id if record.parent_id.active else env.ref('base.main_company')
+    users_to_move = env['res.users'].sudo().with_context(active_test=False).search([
+        ('company_id', '=', record.id)
+    ])
+    if users_to_move and fallback_company != record:
+        users_to_move.write({
+            'company_ids': [(4, fallback_company.id), (3, record.id)],
+            'company_id': fallback_company.id,
+        })
+
     # 3. Search for users active from matrix 
     users_to_archive = (matrix_users | default_users).filtered(
         lambda u: u.active and u.id != env.user.id
